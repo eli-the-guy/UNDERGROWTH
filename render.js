@@ -35,7 +35,7 @@ for (let i = 0; i < 90; i++)
 const FLC = ["#f6d24a", "#f08cc0", "#f5f2ea", "#b08cf0", "#f58a4a"];
 
 function skyState() {
-  const t = ((G.time / 320) % 1) + 0.28,
+  const t = ((G.time / 320) % 1) + 0.18,
     sunH = Math.sin((t - 0.25) * Math.PI * 2),
     day = clamp(0.5 + sunH * 1.3, 0, 1);
   return { t: t % 1, sunH, day };
@@ -407,52 +407,6 @@ function drawEnemy(u) {
     ctx.fillRect(-5.8, -0.3, 1.8, 0.6);
   } else drawAnt(u, 1);
 }
-function drawNest(u) {
-  const bee = G.species === "bee",
-    x = u.x * T,
-    g = (Math.floor(u.y) + 1) * T,
-    s = 0.9 + (u.lvl || 1) * 0.14;
-  ctx.save();
-  ctx.translate(x, g);
-  ctx.scale(s, s);
-  if (!bee) {
-    ctx.fillStyle = "#8a361f";
-    ctx.beginPath();
-    ctx.moveTo(-16, 0);
-    ctx.quadraticCurveTo(-12, -18, 0, -18);
-    ctx.quadraticCurveTo(12, -18, 16, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#b4502e";
-    ctx.beginPath();
-    ctx.ellipse(-4, -10, 6.5, 4, -0.4, 0, 7);
-    ctx.fill();
-    ctx.fillStyle = "#6a2614";
-    for (let k = 0; k < 9; k++)
-      ctx.fillRect(-12 + k * 3, -2 - ((k * 7) % 9), 1.4, 1.4);
-    ctx.fillStyle = "#1c0e08";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 3.8, 3.4, 0, Math.PI, 0);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = "#d9c99c";
-    ctx.beginPath();
-    ctx.ellipse(0, -12, 11, 12, 0, 0, 7);
-    ctx.fill();
-    ctx.strokeStyle = "#b8a574";
-    ctx.lineWidth = 1.2;
-    for (let k = 0; k < 4; k++) {
-      ctx.beginPath();
-      ctx.ellipse(0, -12, 11 - k * 2.5, 12, 0, Math.PI * 0.15, Math.PI * 0.85);
-      ctx.stroke();
-    }
-    ctx.fillStyle = "#2a1c10";
-    ctx.beginPath();
-    ctx.ellipse(0, -1.5, 3.4, 2.4, 0, 0, 7);
-    ctx.fill();
-  }
-  ctx.restore();
-}
 function drawUnit(u) {
   u.anim +=
     0.016 * (u.path && u.pi < u.path.length ? 1 : 0.2) * (u.fly ? 1.6 : 1);
@@ -786,10 +740,9 @@ function render() {
       ctx.ellipse(u.x * T, u.y * T + 1, 5.5, 4, 0, 0, 7);
       ctx.stroke();
     }
-    if (u.role === "nest") drawNest(u);
-    else drawUnit(u);
+    drawUnit(u);
     if (u.hp < u.maxhp - 0.01 || u.sel) {
-      const w = u.role === "queen" ? 14 : u.role === "nest" ? 20 : 9,
+      const w = u.role === "queen" ? 14 : 9,
         bx = u.x * T - w / 2,
         by = u.y * T - 7 - (u.fly ? 2 : 0);
       ctx.fillStyle = "rgba(0,0,0,.6)";
@@ -902,14 +855,6 @@ function drawMini(sk) {
     mctx.fillRect((a.x / W) * w - 1, (a.y / H) * h - 1, 2.4, 2.4);
   }
   for (const e of enemies) {
-    if (e.role === "nest") {
-      mctx.fillStyle = "#ff2a20";
-      mctx.fillRect((e.x / W) * w - 3.5, (e.y / H) * h - 3.5, 7, 7);
-      mctx.strokeStyle = "#fff";
-      mctx.lineWidth = 1;
-      mctx.strokeRect((e.x / W) * w - 3.5, (e.y / H) * h - 3.5, 7, 7);
-      continue;
-    }
     mctx.fillStyle = e.role === "prey" ? "#9fd070" : "#ff5a40";
     mctx.fillRect((e.x / W) * w - 1.5, (e.y / H) * h - 1.5, 3.4, 3.4);
   }

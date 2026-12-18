@@ -52,17 +52,6 @@ const ETYPES = {
     fly: true,
     name: "Wasp",
   },
-  nest: {
-    hp: 240,
-    atk: 0,
-    spd: 0,
-    rng: 0,
-    cd: 1,
-    aggro: 0,
-    armor: 1,
-    fly: false,
-    name: "Raider colony",
-  },
   prey: {
     hp: 26,
     atk: 0,

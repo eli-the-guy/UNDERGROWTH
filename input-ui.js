@@ -73,14 +73,11 @@ function pickAnt(fx, fy, includeQueen) {
 function pickEnemy(fx, fy) {
   const rad = Math.max(1.8, 12 / cam.z / T);
   let b = null,
-    bd = 1e9;
+    bd = rad * rad;
   for (const e of enemies) {
     if (e.dead) continue;
-    const nst = e.role === "nest",
-      ey = nst ? e.y - 0.9 : e.y,
-      lim = nst ? 7 : rad * rad,
-      d = (e.x - fx) ** 2 + (ey - fy) ** 2;
-    if (d < lim && d < bd) {
+    const d = (e.x - fx) ** 2 + (e.y - fy) ** 2;
+    if (d < bd) {
       bd = d;
       b = e;
     }
@@ -183,13 +180,7 @@ function applyTool(r, tool) {
           }
         } else if (t === STONE || t === BED) blocked++;
       } else if (tool === "wall") {
-        if (
-          t === AIR &&
-          (dug[i] || y > surf0[x]) &&
-          !occ[i] &&
-          !room[i] &&
-          !desig[i]
-        ) {
+        if (t === AIR && dug[i] && !occ[i] && !room[i] && !desig[i]) {
           desig[i] = 2;
           n++;
         }
@@ -611,9 +602,7 @@ const roleName = (r) =>
             : r;
 function hud() {
   const rc = roleCounts(),
-    hostile = enemies.filter(
-      (e) => e.role !== "prey" && e.role !== "nest",
-    ).length,
+    hostile = enemies.filter((e) => e.role !== "prey").length,
     day = Math.floor(G.time / 320) + 1,
     m = Math.floor((G.time % 320) / 5.33),
     tm =
@@ -649,7 +638,7 @@ function selPanel() {
   if (selEnemy && selEnemy.dead) selEnemy = null;
   if (selEnemy) {
     const e = selEnemy;
-    h = `<div class="grow"><div class="big">${ETYPES[e.role].name}</div><div class="sub">${e.role === "prey" ? "Harmless prey. Soldiers can hunt it for food." : e.role === "nest" ? "Rival colony. It breeds raiders and sends them at your queen. Send soldiers to destroy it." : "Hostile. Right click with soldiers selected to attack."}</div><div class="algo">HP ${Math.ceil(e.hp)}/${e.maxhp}${e.armor ? " · armor " + e.armor : ""}</div></div>`;
+    h = `<div class="grow"><div class="big">${ETYPES[e.role].name}</div><div class="sub">${e.role === "prey" ? "Harmless prey. Soldiers can hunt it for food." : "Hostile. Right click with soldiers selected to attack."}</div><div class="algo">HP ${Math.ceil(e.hp)}/${e.maxhp}${e.armor ? " · armor " + e.armor : ""}</div></div>`;
   } else if (!selected.length) {
     h = `<div class="grow"><div class="big">Nothing selected</div><div class="sub">Drag a box to select. Right click to move or attack. D, W, N, P, B paint tunnels, walls and rooms.</div></div>`;
   } else if (selected.length === 1) {
@@ -712,7 +701,6 @@ function startGame(species, seed, peaceful) {
   G.raidT = 150;
   G.preyT = 20;
   G.spiderT = 80;
-  G.nestT = 40;
   G.nextId = 1;
   G.tickN = 0;
   ants.length = 0;

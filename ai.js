@@ -243,7 +243,6 @@ function workerAI(u, dt) {
         desig[j] = 0;
         dug[j] = 1;
         setTile(x, y, AIR);
-        bgAfterDig(x, y);
         spawnPart(x + 0.5, y + 0.5, 6, "#8a633f", 2.5);
         if (t !== SAND || Math.random() < 0.5) u.carry = { k: "dirt", n: 1 };
       } else if (desig[j] === 2) {
@@ -515,18 +514,14 @@ function nearestEnemy(u, rad, hostileOnly) {
   }
   return b;
 }
-function reach(u, e) {
-  return u.rng + (e.role === "nest" ? 0.9 : 0);
-}
 function chase(u, e, dt) {
   u.rt -= dt;
   u.ctgt = e;
-  const R = reach(u, e);
   if (u.rt <= 0 || !u.path) {
     u.rt = 0.45;
     const tx = Math.floor(e.x),
       ty = Math.floor(e.y);
-    if (dist2(u, e) > R * R) {
+    if (dist2(u, e) > u.rng * u.rng) {
       const p = planTo(u, tx, ty, adjGoal(tx, ty), 3500);
       if (p) setPath(u, p);
       else {
@@ -535,7 +530,7 @@ function chase(u, e, dt) {
       }
     }
   }
-  if (dist2(u, e) > R * R * 0.8) follow(u, dt);
+  if (dist2(u, e) > u.rng * u.rng * 0.8) follow(u, dt);
   return true;
 }
 function cmdAI(u, dt) {
@@ -712,16 +707,7 @@ function kill(b, by) {
   spawnPart(b.x, b.y, 10, b.team ? "#3a2a20" : "#2a1a10", 3);
   if (b.team === 1) {
     C.kills++;
-    if (b.role === "nest") {
-      logEv("Raider colony destroyed! Its survivors scatter.");
-      for (const e of enemies)
-        if (e.home === b) {
-          e.home = null;
-          e.raid = true;
-        }
-      const g = nearPassable(b.x, b.y, false, 4);
-      if (g >= 0) addSource(g % W, (g / W) | 0, "crumb", 34, 0);
-    } else if (b.role !== "raider" && b.role !== "wasp") {
+    if (b.role !== "raider" && b.role !== "wasp") {
       const n = { spider: 12, beetle: 22, prey: 14 }[b.role] || 8;
       const g = nearPassable(b.x, b.y, false, 4);
       if (g >= 0) addSource(g % W, (g / W) | 0, "carcass", n, 0) || 0;
@@ -740,15 +726,14 @@ function combatTick(dt) {
           ? a.cmd.target
           : null
         : null;
-    let tgt = e && !e.dead && dist2(a, e) <= reach(a, e) ** 2 ? e : null;
+    let tgt = e && !e.dead && dist2(a, e) <= a.rng * a.rng ? e : null;
     if (!tgt) {
-      let bd = 1e9;
+      let bd = a.rng * a.rng;
       for (const x of enemies) {
         if (x.dead) continue;
         if (x.role === "prey" && !(a.role === "soldier")) continue;
-        const d = dist2(a, x),
-          R = reach(a, x);
-        if (d < R * R && d < bd) {
+        const d = dist2(a, x);
+        if (d < bd) {
           bd = d;
           tgt = x;
         }
@@ -786,85 +771,7 @@ function combatTick(dt) {
       }
     }
 }
-// ---- rival raider colonies: they breed raiders, guard their mound, and launch attacks on your nest
-function nestSpawn(n) {
-  const k = G.species === "bee" ? "wasp" : "raider",
-    fl = k === "wasp",
-    g = nearPassable(n.x, n.y - (fl ? 2 : 0), fl, 3);
-  if (g < 0) return null;
-  const r = mkUnit(1, k, g % W, (g / W) | 0);
-  r.home = n;
-  return r;
-}
-function nestAI(u, dt) {
-  u.age = (u.age || 0) + dt;
-  const lvl = Math.min(5, 1 + Math.floor(u.age / 90));
-  if (lvl !== u.lvl) {
-    if (u.lvl) {
-      u.maxhp += 40;
-      u.hp += 40;
-    }
-    u.lvl = lvl;
-  }
-  u.spT = (u.spT === undefined ? 5 : u.spT) - dt;
-  if (u.spT <= 0) {
-    u.spT = (16 - lvl * 1.6) * (0.8 + Math.random() * 0.4);
-    let kids = 0;
-    for (const e of enemies) if (e.home === u && !e.dead) kids++;
-    if (kids < 3 + lvl * 2) nestSpawn(u);
-  }
-}
-function climbSpot(u) {
-  for (let a = 0; a < 30; a++) {
-    const x = clamp(
-        Math.floor(u.x) + Math.floor((Math.random() - 0.5) * 28),
-        2,
-        W - 3,
-      ),
-      y = surf[x] - 3 - Math.floor(Math.random() * 12);
-    if (inb(x, y) && tiles[y * W + x] === AIR && walk[y * W + x])
-      return y * W + x;
-  }
-  return -1;
-}
-function placeNest() {
-  for (let a = 0; a < 80; a++) {
-    const x = 8 + Math.floor(Math.random() * (W - 16));
-    if (Math.abs(x - nest.x) < 60) continue;
-    if (enemies.some((e) => e.role === "nest" && Math.abs(e.x - x) < 45))
-      continue;
-    const y = surf[x] - 1,
-      i = y * W + x;
-    if (
-      tiles[i] !== AIR ||
-      !walk[i] ||
-      Math.abs(surf[x] - surf[x + 1]) > 1 ||
-      Math.abs(surf[x] - surf[x - 1]) > 1
-    )
-      continue;
-    const t = tiles[i + W];
-    if (t !== DIRT && t !== SAND && t !== CLAY) continue;
-    return { x, y };
-  }
-  return null;
-}
-function spawnNest() {
-  const p = placeNest();
-  if (!p) return false;
-  const n = mkUnit(1, "nest", p.x, p.y);
-  n.x = p.x + 0.5;
-  n.y = p.y + 0.5;
-  logEv(
-    "Scouts found a raider colony to the " +
-      (p.x < nest.x ? "west" : "east") +
-      ". Destroy it before it grows.",
-    true,
-  );
-  return true;
-}
-
 function enemyAI(u, dt) {
-  if (u.role === "nest") return nestAI(u, dt);
   const E = ETYPES[u.role];
   u.rt -= dt;
   u.atkcd -= 0;
@@ -906,17 +813,8 @@ function enemyAI(u, dt) {
         b = a;
       }
     }
-    const rw = u.role === "raider" || u.role === "wasp";
-    if (
-      b &&
-      u.home &&
-      !u.raid &&
-      Math.hypot(b.x - u.home.x, b.y - u.home.y) > 16
-    )
-      b = null;
     if (b) u.tgt = b;
-    else if (rw && (u.raid || !u.home)) u.tgt = C.queen || null;
-    else if (u.home) u.tgt = null;
+    else if (u.role === "raider" || u.role === "wasp") u.tgt = C.queen || null;
     if (u.tgt) {
       const tx = Math.floor(u.tgt.x),
         ty = Math.floor(u.tgt.y);
@@ -939,25 +837,11 @@ function enemyAI(u, dt) {
   }
   if (!u.path) {
     const dir = u.wd,
-      gx =
-        u.home && !u.raid
-          ? clamp(Math.round(u.home.x + (Math.random() - 0.5) * 18), 3, W - 4)
-          : clamp(
-              Math.floor(u.x) + dir * (6 + Math.floor(Math.random() * 14)),
-              3,
-              W - 4,
-            );
-    if (!u.fly && !u.home && Math.random() < 0.4) {
-      const c = climbSpot(u);
-      if (c >= 0) {
-        const p = planTo(u, c % W, (c / W) | 0, null, 4000);
-        if (p) {
-          setPath(u, p);
-          u.t = 0.5 + Math.random() * 2;
-          return;
-        }
-      }
-    }
+      gx = clamp(
+        Math.floor(u.x) + dir * (6 + Math.floor(Math.random() * 14)),
+        3,
+        W - 4,
+      );
     const g = nearPassable(
       gx + 0.5,
       surf[gx] - 0.5 - (u.fly ? Math.random() * 6 : 0),
@@ -994,12 +878,6 @@ function director(dt) {
       );
   }
   if (G.peaceful) return;
-  G.nestT -= dt;
-  {
-    const want = Math.min(3, 1 + Math.floor(G.time / 420));
-    if (G.nestT <= 0 && enemies.filter((e) => e.role === "nest").length < want)
-      G.nestT = spawnNest() ? 60 + Math.random() * 30 : 10;
-  }
   G.spiderT -= dt;
   if (G.spiderT <= 0) {
     G.spiderT = 75 + Math.random() * 60;
@@ -1024,33 +902,6 @@ function director(dt) {
         "Stag beetles lumber in from the " + (side < 10 ? "west" : "east"),
         true,
       );
-    } else if (enemies.some((e) => e.role === "nest")) {
-      for (const nn of enemies.filter((e) => e.role === "nest")) {
-        let k = 0;
-        for (const e of enemies)
-          if (e.home === nn && !e.dead) {
-            e.raid = true;
-            e.tgt = null;
-            e.rt = 0;
-            k++;
-          }
-        for (let i = 0, ex = 1 + Math.floor(G.wave / 2); i < ex; i++) {
-          const r = nestSpawn(nn);
-          if (r) {
-            r.raid = true;
-            k++;
-          }
-        }
-        logEv(
-          "The " +
-            (nn.x < nest.x ? "western" : "eastern") +
-            " raider colony sends " +
-            k +
-            (bee ? " wasps" : " raiders") +
-            " to attack",
-          true,
-        );
-      }
     } else {
       let k = 0;
       for (let i = 0; i < n; i++)
