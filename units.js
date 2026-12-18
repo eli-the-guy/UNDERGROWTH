@@ -64,18 +64,34 @@ const ETYPES = {
     name: "Caterpillar",
   },
 };
-function mkUnit(team, role, x, y) {
-  const fly = team === 0 ? G.species === "bee" : ETYPES[role].fly;
-  const S = team === 0 ? STATS[role] : ETYPES[role];
+function ename(e) {
+  return e.col
+    ? "Rival " +
+        (e.role === "worker" ||
+        e.role === "forager" ||
+        e.role === "soldier" ||
+        e.role === "queen"
+          ? e.role
+          : "raider")
+    : ETYPES[e.role]
+      ? ETYPES[e.role].name
+      : e.role;
+}
+function mkUnit(team, role, x, y, K) {
+  K = K || (team === 0 ? C : null);
+  const E = team === 1 && !K ? ETYPES[role] : null,
+    S = E || STATS[role] || ETYPES[role];
+  const fly = team === 0 || K ? G.species === "bee" : ETYPES[role].fly;
   const u = {
     id: G.nextId++,
     team,
     role,
+    col: K,
     x: x + 0.5,
     y: y + 0.5,
     hp: S.hp,
     maxhp: S.hp,
-    spd: S.spd * (team === 0 && fly ? 1.25 : 1),
+    spd: S.spd * ((team === 0 || K) && fly ? 1.25 : 1),
     atk: S.atk,
     rng: S.rng,
     cd: S.cd,
@@ -107,11 +123,10 @@ function mkUnit(team, role, x, y) {
     dead: false,
     last: -1,
   };
-  if (team === 0) {
-    u.dig = role === "worker" ? 1 : 0.5;
-    (role === "queen" ? [] : ants).push(u);
-    if (role === "queen") ((C.queen = u), ants.push(u));
-  } else enemies.push(u);
+  u.dig = role === "worker" ? 1 : 0.5;
+  if (team === 0) ants.push(u);
+  else enemies.push(u);
+  if (role === "queen" && K) K.queen = u;
   return u;
 }
 function logEv(t, bad) {
@@ -156,7 +171,7 @@ function follow(u, dt) {
 }
 function onTile(u, i) {
   u.ti = i;
-  if (u.team === 0 && u.carry && u.carry.k === "food" && u.ph > 0) {
+  if ((u.team === 0 || u.col) && u.carry && u.carry.k === "food" && u.ph > 0) {
     foodPh[i] = Math.min(6, foodPh[i] + u.ph);
     u.ph *= 0.988;
   }

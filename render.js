@@ -18,7 +18,7 @@ function mix(a, b, t) {
   return `rgb(${lerp(a[0], b[0], t) | 0},${lerp(a[1], b[1], t) | 0},${lerp(a[2], b[2], t) | 0})`;
 }
 const clouds = [];
-for (let i = 0; i < 9; i++)
+for (let i = 0; i < Math.round(W / 27); i++)
   clouds.push({
     x: Math.random() * W * T,
     y: (8 + Math.random() * 26) * T,
@@ -26,7 +26,7 @@ for (let i = 0; i < 9; i++)
     v: 2 + Math.random() * 4,
   });
 const stars = [];
-for (let i = 0; i < 90; i++)
+for (let i = 0; i < Math.round(W * 0.4); i++)
   stars.push({
     x: Math.random() * W * T,
     y: Math.random() * 40 * T,
@@ -35,7 +35,7 @@ for (let i = 0; i < 90; i++)
 const FLC = ["#f6d24a", "#f08cc0", "#f5f2ea", "#b08cf0", "#f58a4a"];
 
 function skyState() {
-  const t = ((G.time / 320) % 1) + 0.18,
+  const t = ((G.time / 320) % 1) + 0.28,
     sunH = Math.sin((t - 0.25) * Math.PI * 2),
     day = clamp(0.5 + sunH * 1.3, 0, 1);
   return { t: t % 1, sunH, day };
@@ -186,22 +186,37 @@ function unitTarget(u) {
 function drawAnt(u, s) {
   const wt = u.anim,
     mv = u.path && u.pi < u.path.length;
-  const base =
-    {
-      worker: "#33241a",
-      forager: "#5a2a1e",
-      soldier: "#2b1414",
-      queen: "#4a2a4a",
-      raider: "#b3331f",
-    }[u.role] || "#33241a";
-  const hi =
-    {
-      worker: "#5c4332",
-      forager: "#8a4a34",
-      soldier: "#7a2a24",
-      queen: "#8c5a8c",
-      raider: "#e0604a",
-    }[u.role] || "#5c4332";
+  const rv = u.team === 1;
+  const base = rv
+    ? {
+        worker: "#7a2a1a",
+        forager: "#8a3320",
+        soldier: "#54100a",
+        queen: "#7a2038",
+        raider: "#b3331f",
+      }[u.role] || "#7a2a1a"
+    : {
+        worker: "#33241a",
+        forager: "#5a2a1e",
+        soldier: "#2b1414",
+        queen: "#4a2a4a",
+        raider: "#b3331f",
+      }[u.role] || "#33241a";
+  const hi = rv
+    ? {
+        worker: "#b4503a",
+        forager: "#c4604a",
+        soldier: "#a02a24",
+        queen: "#c0607a",
+        raider: "#e0604a",
+      }[u.role] || "#b4503a"
+    : {
+        worker: "#5c4332",
+        forager: "#8a4a34",
+        soldier: "#7a2a24",
+        queen: "#8c5a8c",
+        raider: "#e0604a",
+      }[u.role] || "#5c4332";
   const k =
     u.role === "soldier"
       ? 1.25
@@ -308,10 +323,11 @@ function drawBee(u) {
   ctx.fillRect(-1, -2, 2.2, 0.6);
 }
 function drawEnemy(u) {
+  const rl = u.col && u.fly ? "wasp" : u.role;
   const mv = u.path && u.pi < u.path.length,
     wt = u.anim;
   ctx.lineCap = "round";
-  if (u.role === "spider") {
+  if (rl === "spider") {
     ctx.strokeStyle = "#241833";
     ctx.lineWidth = 0.7;
     for (let l = 0; l < 4; l++) {
@@ -336,7 +352,7 @@ function drawEnemy(u) {
     ctx.fillRect(3, 0.2, 0.7, 0.7);
     ctx.fillStyle = "#e8d070";
     ctx.fillRect(-3.2, -0.6, 1, 1.2);
-  } else if (u.role === "beetle") {
+  } else if (rl === "beetle") {
     ctx.strokeStyle = "#1c120c";
     ctx.lineWidth = 1;
     for (let l = 0; l < 3; l++) {
@@ -368,7 +384,7 @@ function drawEnemy(u) {
     ctx.moveTo(7.5, 1);
     ctx.quadraticCurveTo(10.8, 3, 10.4, 0.2);
     ctx.stroke();
-  } else if (u.role === "prey") {
+  } else if (rl === "prey") {
     const wig = Math.sin(wt * 6) * 0.5;
     ctx.fillStyle = "#7fc44a";
     for (let k = 0; k < 5; k++) {
@@ -389,7 +405,7 @@ function drawEnemy(u) {
     ctx.fillStyle = "#3a2a1a";
     ctx.fillRect(5.3, -0.5, 0.8, 0.4);
     ctx.fillRect(5.3, 0.2, 0.8, 0.4);
-  } else if (u.role === "wasp") {
+  } else if (rl === "wasp") {
     const fl = Math.sin(wt * 38) * 0.5 + 0.5;
     ctx.fillStyle = "rgba(230,240,255,.7)";
     ctx.beginPath();
@@ -406,6 +422,52 @@ function drawEnemy(u) {
     ctx.fill();
     ctx.fillRect(-5.8, -0.3, 1.8, 0.6);
   } else drawAnt(u, 1);
+}
+function drawNest(u) {
+  const bee = G.species === "bee",
+    x = u.x * T,
+    g = (Math.floor(u.y) + 1) * T,
+    s = 0.9 + (u.lvl || 1) * 0.14;
+  ctx.save();
+  ctx.translate(x, g);
+  ctx.scale(s, s);
+  if (!bee) {
+    ctx.fillStyle = "#8a361f";
+    ctx.beginPath();
+    ctx.moveTo(-16, 0);
+    ctx.quadraticCurveTo(-12, -18, 0, -18);
+    ctx.quadraticCurveTo(12, -18, 16, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#b4502e";
+    ctx.beginPath();
+    ctx.ellipse(-4, -10, 6.5, 4, -0.4, 0, 7);
+    ctx.fill();
+    ctx.fillStyle = "#6a2614";
+    for (let k = 0; k < 9; k++)
+      ctx.fillRect(-12 + k * 3, -2 - ((k * 7) % 9), 1.4, 1.4);
+    ctx.fillStyle = "#1c0e08";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.8, 3.4, 0, Math.PI, 0);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = "#d9c99c";
+    ctx.beginPath();
+    ctx.ellipse(0, -12, 11, 12, 0, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = "#b8a574";
+    ctx.lineWidth = 1.2;
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.ellipse(0, -12, 11 - k * 2.5, 12, 0, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#2a1c10";
+    ctx.beginPath();
+    ctx.ellipse(0, -1.5, 3.4, 2.4, 0, 0, 7);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 function drawUnit(u) {
   u.anim +=
@@ -449,7 +511,7 @@ function drawUnit(u) {
     ctx.transform(u.fx, u.fy, -ox, -oy, 0, 0);
     if (u.lunge > 0) ctx.translate((2 * u.lunge) / 0.12, 0);
   }
-  const us = clamp(0.95 / cam.z, 1, 2.4);
+  const us = clamp(0.95 / cam.z, 1, 5);
   if (us > 1) ctx.scale(us, us);
   if (u.team === 0) {
     u.fly ? drawBee(u) : drawAnt(u);
@@ -590,63 +652,64 @@ function render() {
   }
   // zones and designations
   const showRooms = G.rooms || colony;
-  for (let y = V.y0; y <= V.y1; y++)
-    for (let x = V.x0; x <= V.x1; x++) {
-      const i = y * W + x,
-        r = room[i],
-        d = desig[i];
-      if (r && showRooms) {
-        ctx.fillStyle = ROOMS[r].c;
-        ctx.globalAlpha = built[i] ? (colony ? 0.2 : 0.16) : 0.1;
-        ctx.fillRect(x * T, y * T, T, T);
-        ctx.globalAlpha = 1;
-        if (!built[i] && tiles[i] === AIR) {
-          ctx.strokeStyle = ROOMS[r].c;
-          ctx.lineWidth = 0.6;
-          ctx.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
-        } else if (built[i] && colony) {
+  if (cam.z >= 0.45)
+    for (let y = V.y0; y <= V.y1; y++)
+      for (let x = V.x0; x <= V.x1; x++) {
+        const i = y * W + x,
+          r = room[i],
+          d = desig[i];
+        if (r && showRooms) {
           ctx.fillStyle = ROOMS[r].c;
-          ctx.globalAlpha = 0.55;
-          if (r === 1) {
-            ctx.fillRect(x * T + 1, y * T + T - 2, T - 2, 1);
-          } else if (r === 2) {
-            const fill = C.food / Math.max(1, C.cap),
-              h = hash2(x, y, 13);
-            if (h < fill * 1.1) {
-              ctx.globalAlpha = 0.9;
-              ctx.fillStyle = G.species === "bee" ? "#f2b92a" : "#c8b070";
-              ctx.beginPath();
-              ctx.arc(x * T + 4, y * T + 5.3, 2.4, 0, 7);
-              ctx.fill();
-            }
-          } else if (r === 3) {
-            ctx.fillRect(x * T + 3, y * T + T - 2, 2, 1);
-          }
+          ctx.globalAlpha = built[i] ? (colony ? 0.2 : 0.16) : 0.1;
+          ctx.fillRect(x * T, y * T, T, T);
           ctx.globalAlpha = 1;
+          if (!built[i] && tiles[i] === AIR) {
+            ctx.strokeStyle = ROOMS[r].c;
+            ctx.lineWidth = 0.6;
+            ctx.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
+          } else if (built[i] && colony) {
+            ctx.fillStyle = ROOMS[r].c;
+            ctx.globalAlpha = 0.55;
+            if (r === 1) {
+              ctx.fillRect(x * T + 1, y * T + T - 2, T - 2, 1);
+            } else if (r === 2) {
+              const fill = C.food / Math.max(1, C.cap),
+                h = hash2(x, y, 13);
+              if (h < fill * 1.1) {
+                ctx.globalAlpha = 0.9;
+                ctx.fillStyle = G.species === "bee" ? "#f2b92a" : "#c8b070";
+                ctx.beginPath();
+                ctx.arc(x * T + 4, y * T + 5.3, 2.4, 0, 7);
+                ctx.fill();
+              }
+            } else if (r === 3) {
+              ctx.fillRect(x * T + 3, y * T + T - 2, 2, 1);
+            }
+            ctx.globalAlpha = 1;
+          }
+        }
+        if (d === 1) {
+          ctx.fillStyle = "rgba(244,171,58,.32)";
+          ctx.fillRect(x * T, y * T, T, T);
+          ctx.strokeStyle = "#f4ab3a";
+          ctx.lineWidth = 0.7;
+          ctx.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
+          ctx.beginPath();
+          ctx.moveTo(x * T, y * T + T);
+          ctx.lineTo(x * T + T, y * T);
+          ctx.stroke();
+        } else if (d === 2) {
+          ctx.fillStyle = "rgba(150,170,200,.35)";
+          ctx.fillRect(x * T, y * T, T, T);
+          ctx.strokeStyle = "#9fb4d0";
+          ctx.lineWidth = 0.7;
+          ctx.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
+        }
+        if (G.ph && foodPh[i] > 0.06) {
+          ctx.fillStyle = `rgba(255,190,60,${Math.min(0.7, foodPh[i] / 3)})`;
+          ctx.fillRect(x * T + 1, y * T + 1, T - 2, T - 2);
         }
       }
-      if (d === 1) {
-        ctx.fillStyle = "rgba(244,171,58,.32)";
-        ctx.fillRect(x * T, y * T, T, T);
-        ctx.strokeStyle = "#f4ab3a";
-        ctx.lineWidth = 0.7;
-        ctx.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
-        ctx.beginPath();
-        ctx.moveTo(x * T, y * T + T);
-        ctx.lineTo(x * T + T, y * T);
-        ctx.stroke();
-      } else if (d === 2) {
-        ctx.fillStyle = "rgba(150,170,200,.35)";
-        ctx.fillRect(x * T, y * T, T, T);
-        ctx.strokeStyle = "#9fb4d0";
-        ctx.lineWidth = 0.7;
-        ctx.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
-      }
-      if (G.ph && foodPh[i] > 0.06) {
-        ctx.fillStyle = `rgba(255,190,60,${Math.min(0.7, foodPh[i] / 3)})`;
-        ctx.fillRect(x * T + 1, y * T + 1, T - 2, T - 2);
-      }
-    }
   // what units are working on: pulsing highlight until the task is done
   for (const u of ants) {
     if (
@@ -728,6 +791,26 @@ function render() {
       ctx.fillRect(cx - 1, cy - 1, 2, 0.6);
     }
   }
+  // rival colony mounds
+  for (const K of colonies) {
+    if (K === C || K.dead || K.nest.x < V.x0 - 6 || K.nest.x > V.x1 + 6)
+      continue;
+    drawNest({
+      x: K.nest.x + 0.5,
+      y: K.nest.y + 0.5,
+      lvl: 1 + Math.min(4, K.n / 18),
+    });
+    ctx.fillStyle = "#ff6a50";
+    ctx.font =
+      "bold " + Math.max(8, 11 / cam.z) + "px Barlow Condensed,sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      "RIVAL COLONY",
+      K.nest.x * T + 4,
+      (K.nest.y + 1) * T - 26 - (cam.z < 0.8 ? 10 / cam.z : 0),
+    );
+    ctx.textAlign = "left";
+  }
   // units
   const order = [...enemies, ...ants];
   for (const u of order) {
@@ -742,7 +825,7 @@ function render() {
     }
     drawUnit(u);
     if (u.hp < u.maxhp - 0.01 || u.sel) {
-      const w = u.role === "queen" ? 14 : 9,
+      const w = u.role === "queen" ? 14 : u.role === "nest" ? 20 : 9,
         bx = u.x * T - w / 2,
         by = u.y * T - 7 - (u.fly ? 2 : 0);
       ctx.fillStyle = "rgba(0,0,0,.6)";
@@ -841,6 +924,8 @@ function render() {
 }
 const mini = document.getElementById("miniC"),
   mctx = mini.getContext("2d");
+mini.height = Math.round((mini.width * H) / W);
+document.getElementById("mini").style.height = (214 * H) / W + "px";
 function drawMini(sk) {
   const w = mini.width,
     h = mini.height,
@@ -857,6 +942,14 @@ function drawMini(sk) {
   for (const e of enemies) {
     mctx.fillStyle = e.role === "prey" ? "#9fd070" : "#ff5a40";
     mctx.fillRect((e.x / W) * w - 1.5, (e.y / H) * h - 1.5, 3.4, 3.4);
+  }
+  for (const K of colonies) {
+    if (K === C || K.dead) continue;
+    mctx.fillStyle = "#ff2a20";
+    mctx.fillRect((K.nest.x / W) * w - 4, (K.nest.y / H) * h - 4, 8, 8);
+    mctx.strokeStyle = "#fff";
+    mctx.lineWidth = 1;
+    mctx.strokeRect((K.nest.x / W) * w - 4, (K.nest.y / H) * h - 4, 8, 8);
   }
   mctx.strokeStyle = "#fff";
   mctx.lineWidth = 1.6;

@@ -1,5 +1,6 @@
 // ====================== AI ======================
-// Worker job board, forager pheromone/A* behaviour, soldier orders, enemy behaviour, combat and the raid director.
+// Worker job board, forager pheromone/A* behaviour, soldier orders, wild enemies, rival colonies, combat and the director.
+// Every colony AI reads its colony from u.col, so the same worker/forager/soldier code runs for you and for rivals.
 const dist2 = (a, b) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 function say(u, t) {
   u.txt = t;
@@ -16,9 +17,14 @@ function spawnPart(x, y, n, c, sp) {
       s: 1 + Math.random() * 1.4,
     });
 }
+function foes(u) {
+  return u.team === 0 ? enemies : ants;
+}
 
-// ---- jobs
+// ---- jobs (each colony only works its own designations)
 function jobOK(u, i) {
+  const K = u.col || C;
+  if (own[i] !== K.id) return false;
   if (resv[i] && resv[i] !== u.id) return false;
   if (G.time < badUntil[i]) return false;
   const x = i % W,
@@ -26,7 +32,7 @@ function jobOK(u, i) {
   if (desig[i] === 1) {
     if (!DIGSEC[tiles[i]]) return false;
   } else if (desig[i] === 2) {
-    if (tiles[i] !== AIR || C.dirt < 1 || occ[i]) return false;
+    if (tiles[i] !== AIR || K.dirt < 1 || occ[i]) return false;
     if (!(u.fly || walk[i])) return false;
   } else if (room[i] && !built[i]) {
     if (tiles[i] !== AIR || !(u.fly || walk[i])) return false;
@@ -40,28 +46,6 @@ function jobOK(u, i) {
   }
   return false;
 }
-let jobCursor = 0;
-function findJob(u) {
-  let best = -1,
-    bd = 1e9;
-  const ux = u.x,
-    uy = u.y;
-  let seenN = 0;
-  for (let n = 0; n < W * H && seenN < 60; n++) {
-    jobCursor = (jobCursor + 1) % (W * H);
-    const i = jobCursor;
-    if (!(desig[i] || (room[i] && !built[i]))) continue;
-    seenN++;
-    if (!jobOK(u, i)) continue;
-    const d = Math.abs((i % W) - ux) + Math.abs(((i / W) | 0) - uy);
-    if (d < bd) {
-      bd = d;
-      best = i;
-    }
-  }
-  return best;
-}
-// faster scan: jobs near the unit first
 function findJobNear(u) {
   const ux = Math.floor(u.x),
     uy = Math.floor(u.y);
@@ -104,10 +88,14 @@ function releaseJob(u) {
   u.job = null;
 }
 
-function dumpSpot() {
+function dumpSpot(K) {
   for (let a = 0; a < 14; a++) {
     const dir = Math.random() < 0.5 ? -1 : 1,
-      x = clamp(Math.round(nest.x + dir * (7 + Math.random() * 18)), 3, W - 4),
+      x = clamp(
+        Math.round(K.nest.x + dir * (7 + Math.random() * 18)),
+        3,
+        W - 4,
+      ),
       ty = topSolid(x);
     if (ty < 2 || ty >= H) continue;
     const t = tiles[ty * W + x];
@@ -127,20 +115,21 @@ function dumpSpot() {
 
 function workerAI(u, dt) {
   if (u.cmd) return cmdAI(u, dt);
+  const K = u.col || C;
   switch (u.st) {
     case "idle": {
       if (u.t > 0) return;
       if (u.carry && u.carry.k === "dirt") {
-        const sp = dumpSpot();
+        const sp = dumpSpot(K);
         if (!sp) {
           u.carry = null;
-          C.dirt++;
+          K.dirt++;
           return;
         }
         const p = planTo(u, sp.x, sp.y, null, 7000);
         if (!p) {
           u.carry = null;
-          C.dirt++;
+          K.dirt++;
           return;
         }
         u.spot = sp;
@@ -174,10 +163,9 @@ function workerAI(u, dt) {
         u.st = "goJob";
         return;
       }
-      // idle: tend the brood or wander the tunnels
       u.t = 1.5 + Math.random() * 3;
-      if (C.brood.length && Math.random() < 0.6) {
-        const b = C.brood[Math.floor(Math.random() * C.brood.length)];
+      if (K.brood.length && Math.random() < 0.6) {
+        const b = K.brood[Math.floor(Math.random() * K.brood.length)];
         const p = planTo(u, b.x, b.y, adjGoal(b.x, b.y), 800);
         if (p) {
           setPath(u, p);
@@ -187,7 +175,7 @@ function workerAI(u, dt) {
           return;
         }
       }
-      const r = randRoomTile(Math.random() < 0.5 ? 2 : 4);
+      const r = randRoomTile(K, Math.random() < 0.5 ? 2 : 4);
       if (r >= 0) {
         const p = planTo(u, r % W, (r / W) | 0, null, 1500);
         if (p) {
@@ -230,7 +218,6 @@ function workerAI(u, dt) {
     }
     case "work": {
       const j = u.job;
-      u.t -= 0;
       if (u.t > 0) {
         if (Math.random() < dt * 6)
           spawnPart((j % W) + 0.5, ((j / W) | 0) + 0.5, 1, "#a07a50", 1.4);
@@ -243,17 +230,18 @@ function workerAI(u, dt) {
         desig[j] = 0;
         dug[j] = 1;
         setTile(x, y, AIR);
+        bgAfterDig(x, y);
         spawnPart(x + 0.5, y + 0.5, 6, "#8a633f", 2.5);
         if (t !== SAND || Math.random() < 0.5) u.carry = { k: "dirt", n: 1 };
       } else if (desig[j] === 2) {
-        if (tiles[j] === AIR && C.dirt >= 1 && !occ[j]) {
-          C.dirt--;
+        if (tiles[j] === AIR && K.dirt >= 1 && !occ[j]) {
+          K.dirt--;
           desig[j] = 0;
           dug[j] = 1;
           setTile(x, y, DIRT);
         } else {
           u.t = 0.6;
-          if (C.dirt < 1) {
+          if (K.dirt < 1) {
             failJob(u, 3);
           }
           return;
@@ -272,7 +260,7 @@ function workerAI(u, dt) {
       const r = follow(u, dt);
       if (r === 2) {
         u.carry = null;
-        C.dirt++;
+        K.dirt++;
         u.st = "idle";
         return;
       }
@@ -283,7 +271,7 @@ function workerAI(u, dt) {
           setTile(sp.dx, sp.dy, DIRT);
         }
         u.carry = null;
-        C.dirt++;
+        K.dirt++;
         u.st = "idle";
         u.t = 0.1;
         say(u, "Dumped spoil");
@@ -332,13 +320,14 @@ function nearestSource(u, rad) {
 }
 function foragerAI(u, dt) {
   if (u.cmd) return cmdAI(u, dt);
+  const K = u.col || C;
   switch (u.st) {
     case "idle":
     case "search": {
       if (u.t > 0) return;
       if (u.carry) {
-        const hi = nearestRoomTile(2, u.x, u.y),
-          home = hi >= 0 ? hi : nearestRoomTile(4, u.x, u.y);
+        const hi = nearestRoomTile(K, 2, u.x, u.y),
+          home = hi >= 0 ? hi : nearestRoomTile(K, 4, u.x, u.y);
         if (home < 0) return;
         const p = planTo(u, home % W, (home / W) | 0, null, 9000);
         if (!p) return;
@@ -348,14 +337,13 @@ function foragerAI(u, dt) {
         say(u, "A* home, laying trail");
         return;
       }
-      if (C.food >= C.cap - 4) {
+      if (K.food >= K.cap - 4) {
         say(u, "Colony is full, waiting");
         u.t = 2;
         return;
       }
       const here = tileOf(u),
         underground = u.y > surf[clamp(Math.floor(u.x), 0, W - 1)] + 0.5;
-      // 1. food in sensing range
       const s = nearestSource(u, 7.5);
       if (s) {
         const p = planTo(u, s.x, s.y, null, 4000);
@@ -367,7 +355,6 @@ function foragerAI(u, dt) {
           return;
         } else s.bad = G.time + 10;
       }
-      // 2. follow the pheromone gradient
       if (!underground) {
         let bi = -1,
           bv = Math.max(0.12, foodPh[here]);
@@ -394,11 +381,10 @@ function foragerAI(u, dt) {
           }
         }
       }
-      // 3. biased random walk on the surface
       let gx, gy;
       if (underground) {
-        gx = nest.x;
-        gy = nest.y;
+        gx = K.nest.x;
+        gy = K.nest.y;
       } else {
         if (Math.random() < 0.18) u.wd *= -1;
         gx = clamp(
@@ -487,7 +473,7 @@ function foragerAI(u, dt) {
       }
       if (r === 1) {
         if (u.carry) {
-          C.food += u.carry.n * 3;
+          K.food += u.carry.n * 3;
           u.carry = null;
         }
         u.st = "search";
@@ -503,7 +489,7 @@ function foragerAI(u, dt) {
 function nearestEnemy(u, rad, hostileOnly) {
   let b = null,
     bd = rad * rad;
-  for (const e of enemies) {
+  for (const e of foes(u)) {
     if (e.dead) continue;
     if (hostileOnly && e.role === "prey") continue;
     const d = dist2(u, e);
@@ -517,12 +503,14 @@ function nearestEnemy(u, rad, hostileOnly) {
 function chase(u, e, dt) {
   u.rt -= dt;
   u.ctgt = e;
+  const R = u.rng;
   if (u.rt <= 0 || !u.path) {
     u.rt = 0.45;
     const tx = Math.floor(e.x),
       ty = Math.floor(e.y);
-    if (dist2(u, e) > u.rng * u.rng) {
-      const p = planTo(u, tx, ty, adjGoal(tx, ty), 3500);
+    if (dist2(u, e) > R * R) {
+      const far = dist2(u, e) > 1600;
+      const p = planTo(u, tx, ty, adjGoal(tx, ty), far ? 40000 : 3500);
       if (p) setPath(u, p);
       else {
         u.rt = 1.2;
@@ -530,7 +518,7 @@ function chase(u, e, dt) {
       }
     }
   }
-  if (dist2(u, e) > u.rng * u.rng * 0.8) follow(u, dt);
+  if (dist2(u, e) > R * R * 0.8) follow(u, dt);
   return true;
 }
 function cmdAI(u, dt) {
@@ -543,7 +531,7 @@ function cmdAI(u, dt) {
         u.cmd = null;
         return;
       }
-      const p = planTo(u, g % W, (g / W) | 0, null, 9000);
+      const p = planTo(u, g % W, (g / W) | 0, null, 30000);
       if (!p) {
         c.planned = false;
         c.tries = (c.tries || 0) + 1;
@@ -571,7 +559,7 @@ function cmdAI(u, dt) {
       u.path = null;
       return;
     }
-    say(u, "Hunting " + ETYPES[e.role].name + ": chase with A*");
+    say(u, "Hunting " + ename(e) + ": chase with A*");
     chase(u, e, dt);
   } else if (c.type === "hold") {
     const e = nearestEnemy(u, 5, true);
@@ -594,7 +582,7 @@ function cmdAI(u, dt) {
   } else if (c.type === "amove") {
     const e = nearestEnemy(u, 9, true);
     if (e) {
-      say(u, "Attack-move: engaging " + ETYPES[e.role].name);
+      say(u, "Attack-move: engaging " + ename(e));
       chase(u, e, dt);
       u.amoveHit = true;
     } else {
@@ -610,7 +598,7 @@ function cmdAI(u, dt) {
           u.cmd = null;
           return;
         }
-        const p = planTo(u, g % W, (g / W) | 0, null, 9000);
+        const p = planTo(u, g % W, (g / W) | 0, null, 30000);
         if (!p) {
           c.planned = false;
           c.tries = (c.tries || 0) + 1;
@@ -630,11 +618,12 @@ function cmdAI(u, dt) {
 }
 function soldierAI(u, dt) {
   if (u.cmd) return cmdAI(u, dt);
+  const K = u.col || C;
   const e =
     nearestEnemy(u, 14, true) ||
-    (C.food < C.cap * 0.8 ? nearestEnemy(u, 9, false) : null);
+    (u.team === 0 && C.food < C.cap * 0.8 ? nearestEnemy(u, 9, false) : null);
   if (e) {
-    say(u, "Guarding: chasing " + ETYPES[e.role].name + " with A*");
+    say(u, "Guarding: chasing " + ename(e) + " with A*");
     u.st = "fight";
     chase(u, e, dt);
     return;
@@ -646,15 +635,15 @@ function soldierAI(u, dt) {
   }
   if (u.st === "idle") {
     if (u.t > 0) return;
-    const home = C.rt[3].length
-      ? randRoomTile(3)
-      : nearestRoomTile(4, nest.x, nest.y);
-    const t = home >= 0 ? home : nest.y * W + nest.x;
+    const home = K.rt[3].length
+      ? randRoomTile(K, 3)
+      : nearestRoomTile(K, 4, K.nest.x, K.nest.y);
+    const t = home >= 0 ? home : K.nest.y * W + K.nest.x;
     const p = planTo(u, t % W, (t / W) | 0, null, 9000);
     if (p && p.length) {
       setPath(u, p);
       u.st = "patrol";
-      say(u, C.rt[3].length ? "A* to the barracks" : "A* to guard post");
+      say(u, K.rt[3].length ? "A* to the barracks" : "A* to guard post");
     } else {
       u.t = 2;
     }
@@ -666,16 +655,17 @@ function soldierAI(u, dt) {
       u.st = "idle";
       u.t = 4 + Math.random() * 5;
       say(u, "Standing guard");
-      if (!C.rt[3].length && Math.random() < 0.5) {
+      if (!K.rt[3].length && Math.random() < 0.5) {
         u.t = 0.3;
       }
     }
   }
 }
 function queenAI(u, dt) {
-  say(u, "Laying eggs (" + C.brood.length + " brood)");
+  const K = u.col || C;
+  say(u, "Laying eggs (" + K.brood.length + " brood)");
   if (u.st === "idle" && u.t <= 0) {
-    const r = randRoomTile(4);
+    const r = randRoomTile(K, 4);
     if (r >= 0 && Math.abs((r % W) - u.x) + Math.abs(((r / W) | 0) - u.y) > 0) {
       const p = planTo(u, r % W, (r / W) | 0, null, 500);
       if (p) {
@@ -690,6 +680,21 @@ function queenAI(u, dt) {
     }
   }
 }
+function unitAI(u, dt) {
+  switch (u.role) {
+    case "worker":
+      workerAI(u, dt);
+      break;
+    case "forager":
+      foragerAI(u, dt);
+      break;
+    case "soldier":
+      soldierAI(u, dt);
+      break;
+    case "queen":
+      queenAI(u, dt);
+  }
+}
 
 // ---- combat
 function strike(a, b, dt) {
@@ -702,12 +707,49 @@ function strike(a, b, dt) {
   spawnPart(b.x, b.y, 3, "#e0583f", 2);
   if (b.hp <= 0 && !b.dead) kill(b, a);
 }
+function destroyRival(K) {
+  if (K.dead) return;
+  K.dead = true;
+  K.brood.length = 0;
+  const side = K.nest.x < nest.x ? "western" : "eastern";
+  logEv("The " + side + " rival colony has fallen! Its survivors scatter.");
+  for (const e of enemies) {
+    if (e.col !== K || e.dead) continue;
+    releaseJob(e);
+    const T2 = ETYPES[e.fly ? "wasp" : "raider"];
+    e.col = null;
+    e.role = e.fly ? "wasp" : "raider";
+    e.maxhp = T2.hp;
+    e.hp = Math.min(e.hp, T2.hp);
+    e.atk = T2.atk;
+    e.rng = T2.rng;
+    e.cd = T2.cd;
+    e.spd = T2.spd;
+    e.cmd = null;
+    e.path = null;
+    e.st = "idle";
+    e.carry = null;
+    e.raid = true;
+  }
+  const g = nearPassable(K.nest.x + 0.5, K.nest.y + 0.5, false, 5);
+  if (g >= 0)
+    addSource(
+      g % W,
+      (g / W) | 0,
+      "crumb",
+      Math.max(20, Math.min(60, Math.floor(K.food))),
+      0,
+    );
+  G.nestT = Math.max(G.nestT, 70 + Math.random() * 40);
+}
 function kill(b, by) {
   b.dead = true;
   spawnPart(b.x, b.y, 10, b.team ? "#3a2a20" : "#2a1a10", 3);
   if (b.team === 1) {
     C.kills++;
-    if (b.role !== "raider" && b.role !== "wasp") {
+    if (b.col) {
+      if (b.role === "queen") destroyRival(b.col);
+    } else if (b.role !== "raider" && b.role !== "wasp") {
       const n = { spider: 12, beetle: 22, prey: 14 }[b.role] || 8;
       const g = nearPassable(b.x, b.y, false, 4);
       if (g >= 0) addSource(g % W, (g / W) | 0, "carcass", n, 0) || 0;
@@ -731,7 +773,7 @@ function combatTick(dt) {
       let bd = a.rng * a.rng;
       for (const x of enemies) {
         if (x.dead) continue;
-        if (x.role === "prey" && !(a.role === "soldier")) continue;
+        if (x.role === "prey" && a.role !== "soldier") continue;
         const d = dist2(a, x);
         if (d < bd) {
           bd = d;
@@ -771,10 +813,24 @@ function combatTick(dt) {
       }
     }
 }
+
+// ---- wild enemies (spiders, beetles, caterpillars) and scattered raiders
+function climbSpot(u) {
+  for (let a = 0; a < 30; a++) {
+    const x = clamp(
+        Math.floor(u.x) + Math.floor((Math.random() - 0.5) * 28),
+        2,
+        W - 3,
+      ),
+      y = surf[x] - 3 - Math.floor(Math.random() * 12);
+    if (inb(x, y) && tiles[y * W + x] === AIR && walk[y * W + x])
+      return y * W + x;
+  }
+  return -1;
+}
 function enemyAI(u, dt) {
   const E = ETYPES[u.role];
   u.rt -= dt;
-  u.atkcd -= 0;
   if (u.role === "prey") {
     if (u.t > 0) {
       u.t -= dt;
@@ -813,15 +869,16 @@ function enemyAI(u, dt) {
         b = a;
       }
     }
+    const rw = u.role === "raider" || u.role === "wasp";
     if (b) u.tgt = b;
-    else if (u.role === "raider" || u.role === "wasp") u.tgt = C.queen || null;
+    else if (rw) u.tgt = C.queen || null;
     if (u.tgt) {
       const tx = Math.floor(u.tgt.x),
         ty = Math.floor(u.tgt.y);
       if (dist2(u, u.tgt) > u.rng * u.rng) {
-        const p = planTo(u, tx, ty, adjGoal(tx, ty), 6000);
+        const p = planTo(u, tx, ty, adjGoal(tx, ty), rw ? 30000 : 6000);
         if (p) setPath(u, p);
-        else if (u.role !== "raider" && u.role !== "wasp") u.tgt = null;
+        else if (!rw) u.tgt = null;
       }
     }
   }
@@ -842,6 +899,17 @@ function enemyAI(u, dt) {
         3,
         W - 4,
       );
+    if (!u.fly && Math.random() < 0.4) {
+      const c = climbSpot(u);
+      if (c >= 0) {
+        const p = planTo(u, c % W, (c / W) | 0, null, 4000);
+        if (p) {
+          setPath(u, p);
+          u.t = 0.5 + Math.random() * 2;
+          return;
+        }
+      }
+    }
     const g = nearPassable(
       gx + 0.5,
       surf[gx] - 0.5 - (u.fly ? Math.random() * 6 : 0),
@@ -858,8 +926,114 @@ function enemyAI(u, dt) {
   if (u.path && follow(u, dt) > 0) u.path = null;
 }
 
-// ---- director: wild bugs and raids
+// ---- rival colonies: a real nest with a queen, brood, workers, foragers and soldiers that dig, forage and raid you
+function placeRival() {
+  for (let a = 0; a < 400; a++) {
+    const far = a < 250 ? 110 : 70,
+      x = 26 + Math.floor(Math.random() * (W - 52));
+    if (Math.abs(x - nest.x) < far) continue;
+    if (
+      colonies.some(
+        (K) => K !== C && !K.dead && Math.abs(K.nest.x - x) < far - 20,
+      )
+    )
+      continue;
+    const y = surf[x] - 1;
+    if (tiles[y * W + x] !== AIR) continue;
+    let ok = true;
+    for (let k = -12; k <= 12 && ok; k++) {
+      const xx = x + k,
+        sy = surf[xx];
+      if (
+        Math.abs(sy - surf[x]) > (Math.abs(k) <= 3 ? 1 : 6) ||
+        tiles[(sy - 1) * W + xx] === WATER ||
+        tiles[(sy - 1) * W + xx] === WOOD
+      )
+        ok = false;
+      if (Math.abs(k) <= 4) {
+        const t = tiles[sy * W + xx];
+        if (t !== DIRT && t !== SAND && t !== CLAY) ok = false;
+      }
+    }
+    if (ok) return { x, gy: surf[x] };
+  }
+  return null;
+}
+function spawnRival(announce) {
+  const p = placeRival();
+  if (!p) return null;
+  const K = mkColony(colonies.length, 1);
+  K.food = 55;
+  K.ratio = { w: 35, f: 40, s: 25 };
+  K.maxPop = 90;
+  K.raidT = 150 + Math.random() * 80;
+  K.layT = 3;
+  colonies.push(K);
+  K.nest = carveNest(p.x, p.gy, K.id);
+  refreshArea(p.x - 13, p.gy - 2, p.x + 13, p.gy + 17);
+  for (let y = p.gy; y <= p.gy + 8; y++) bgAfterDig(p.x, y);
+  recount();
+  mkUnit(1, "queen", p.x, p.gy + 10, K);
+  const spots = K.rt[1].concat(K.rt[2], K.rt[4]),
+    put = (r, n) => {
+      for (let k = 0; k < n; k++) {
+        const t = spots[Math.floor(Math.random() * spots.length)];
+        mkUnit(1, r, t % W, (t / W) | 0, K);
+      }
+    };
+  put("worker", 4);
+  put("forager", 3);
+  put("soldier", 3);
+  for (let k = 0; k < 2; k++) {
+    const t = K.rt[1][k * 2];
+    if (t !== undefined)
+      K.brood.push({ x: t % W, y: (t / W) | 0, stage: 0, t: k * 3, tend: 0 });
+  }
+  if (announce)
+    logEv(
+      "A rival " +
+        (G.species === "bee" ? "wasp" : "ant") +
+        " colony has settled to the " +
+        (p.x < nest.x ? "west" : "east") +
+        ", about " +
+        Math.abs(p.x - nest.x) +
+        " tiles away.",
+      true,
+    );
+  return K;
+}
+function rivalBrain(K, dt) {
+  K.raidT -= dt;
+  if (K.raidT > 0) return;
+  K.raidT = Math.max(60, 150 - G.time / 10) + Math.random() * 50;
+  const sol = enemies.filter(
+    (e) => e.col === K && e.role === "soldier" && !e.dead && !e.cmd,
+  );
+  if (sol.length < 3 || !C.queen || C.queen.dead) return;
+  const n = Math.ceil(sol.length * 0.75);
+  for (let k = 0; k < n; k++) {
+    const u = sol[k];
+    clearUnitState(u);
+    u.cmd = {
+      type: "amove",
+      x: C.queen.x + (Math.random() - 0.5) * 3,
+      y: C.queen.y,
+    };
+    u.amoveHit = false;
+  }
+  logEv(
+    "The " +
+      (K.nest.x < nest.x ? "western" : "eastern") +
+      " rival colony is marching on you with " +
+      n +
+      " soldiers!",
+    true,
+  );
+}
+
+// ---- director: wild bugs, beetle waves, rival colony upkeep
 function spawnEnemy(type, x) {
+  x = clamp(Math.round(x), 3, W - 4);
   const fly = ETYPES[type].fly;
   let y = surf[x] - 1;
   if (fly) y -= 8;
@@ -870,56 +1044,47 @@ function spawnEnemy(type, x) {
 function director(dt) {
   G.preyT -= dt;
   if (G.preyT <= 0) {
-    G.preyT = 35 + Math.random() * 30;
-    if (enemies.filter((e) => e.role === "prey").length < 4)
-      spawnEnemy(
-        "prey",
-        clamp(Math.round(nest.x + (Math.random() - 0.5) * 120), 4, W - 5),
-      );
+    G.preyT = 30 + Math.random() * 25;
+    if (enemies.filter((e) => e.role === "prey").length < 8)
+      spawnEnemy("prey", nest.x + (Math.random() - 0.5) * 240);
   }
   if (G.peaceful) return;
+  for (const K of colonies) if (K !== C && !K.dead) rivalBrain(K, dt);
+  G.nestT -= dt;
+  {
+    const want = Math.min(4, 2 + Math.floor(G.time / 600)),
+      alive = colonies.filter((K) => K !== C && !K.dead).length;
+    if (alive < want && G.nestT <= 0) {
+      G.nestT = spawnRival(true) ? 80 + Math.random() * 40 : 15;
+    }
+  }
   G.spiderT -= dt;
   if (G.spiderT <= 0) {
-    G.spiderT = 75 + Math.random() * 60;
-    if (G.time > 100 && enemies.filter((e) => e.role === "spider").length < 2) {
-      const side = Math.random() < 0.5 ? 3 : W - 4;
-      if (spawnEnemy("spider", side))
+    G.spiderT = 60 + Math.random() * 50;
+    if (G.time > 90 && enemies.filter((e) => e.role === "spider").length < 4) {
+      const sx =
+        nest.x + (Math.random() < 0.5 ? -1 : 1) * (70 + Math.random() * 60);
+      if (spawnEnemy("spider", sx))
         logEv("A spider is stalking the surface", true);
     }
   }
   G.raidT -= dt;
   if (G.raidT <= 0) {
     G.wave++;
-    G.raidT = 95 + Math.random() * 45;
-    const side = Math.random() < 0.5 ? 3 : W - 4,
-      n = Math.min(16, 3 + Math.round(G.wave * 1.6)),
-      bee = G.species === "bee";
-    if (G.wave % 3 === 0) {
-      const m = spawnEnemy("beetle", side);
-      if (spawnEnemy("beetle", side + (side < 10 ? 3 : -3)) && G.wave > 3)
-        spawnEnemy("beetle", side);
+    G.raidT = 150 + Math.random() * 60;
+    const sx =
+        nest.x + (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 50),
+      k = 1 + Math.floor(G.wave / 2);
+    let n = 0;
+    for (let i = 0; i < Math.min(4, k); i++)
+      if (spawnEnemy("beetle", sx + i * 3)) n++;
+    if (n)
       logEv(
-        "Stag beetles lumber in from the " + (side < 10 ? "west" : "east"),
+        "Stag beetles (" +
+          n +
+          ") lumber in from the " +
+          (sx < nest.x ? "west" : "east"),
         true,
       );
-    } else {
-      let k = 0;
-      for (let i = 0; i < n; i++)
-        if (
-          spawnEnemy(
-            bee ? "wasp" : "raider",
-            clamp(side + (side < 10 ? i % 4 : -(i % 4)), 2, W - 3),
-          )
-        )
-          k++;
-      logEv(
-        (bee ? "Wasp raid" : "Red raiders") +
-          " (" +
-          k +
-          ") attacking from the " +
-          (side < 10 ? "west" : "east"),
-        true,
-      );
-    }
   }
 }

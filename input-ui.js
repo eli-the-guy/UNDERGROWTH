@@ -176,12 +176,20 @@ function applyTool(r, tool) {
         if (DIGSEC[t]) {
           if (!desig[i]) {
             desig[i] = 1;
+            own[i] = 0;
             n++;
           }
         } else if (t === STONE || t === BED) blocked++;
       } else if (tool === "wall") {
-        if (t === AIR && dug[i] && !occ[i] && !room[i] && !desig[i]) {
+        if (
+          t === AIR &&
+          (dug[i] || y > surf0[x]) &&
+          !occ[i] &&
+          !room[i] &&
+          !desig[i]
+        ) {
           desig[i] = 2;
+          own[i] = 0;
           n++;
         }
       } else if (tool === "cancel") {
@@ -211,6 +219,7 @@ function applyTool(r, tool) {
           room[i] = rt;
           built[i] = 0;
         }
+        own[i] = 0;
         if (DIGSEC[t] && !desig[i]) desig[i] = 1;
         n++;
       }
@@ -221,22 +230,20 @@ function applyTool(r, tool) {
     toast("Rooms go underground, inside tunnels or on diggable soil.");
   recount();
 }
-function planner() {
-  if (!$("auto").checked || C.jobs > 0 || G.over) return;
-  if (!ants.some((a) => a.role === "worker")) return;
-  const free = C.bedCap - C.bedUsed;
+function planner(K) {
+  if (G.over || K.dead) return;
+  if (K.team === 0 && !$("auto").checked) return;
+  if (K.jobs > 0) return;
+  if (!unitsOf(K).some((a) => a.role === "worker" && !a.dead)) return;
+  const free = K.bedCap - K.bedUsed;
   let type;
-  if (C.bedCap < 12 || free < 2) type = 1;
-  else if (C.food > C.cap * 0.8) type = 2;
-  else if (
-    !C.rt[3].length &&
-    ants.filter((a) => a.role === "soldier").length > 2
-  )
-    type = 3;
+  if (K.bedCap < 12 || free < 2) type = 1;
+  else if (K.food > K.cap * 0.8) type = 2;
+  else if (!K.rt[3].length && roleCounts(K).soldier > 2) type = 3;
   else type = Math.random() < 0.5 ? 1 : 2;
-  if (C.rt[1].length > 90 && type === 1) type = 2;
-  if (C.rt[2].length > 70 && type === 2) return;
-  const all = [].concat(C.rt[1], C.rt[2], C.rt[3], C.rt[4]);
+  if (K.rt[1].length > 90 && type === 1) type = 2;
+  if (K.rt[2].length > 70 && type === 2) return;
+  const all = [].concat(K.rt[1], K.rt[2], K.rt[3], K.rt[4]);
   if (!all.length) return;
   const dirs = [
     [0, 1],
@@ -278,10 +285,12 @@ function planner() {
     if (!ok) continue;
     for (const [x, y] of cells) {
       const i = y * W + x;
+      own[i] = K.id;
       if (DIGSEC[tiles[i]]) desig[i] = 1;
     }
     for (const [x, y] of ch) {
       const i = y * W + x;
+      own[i] = K.id;
       room[i] = type;
       built[i] = 0;
       if (DIGSEC[tiles[i]]) desig[i] = 1;
@@ -401,7 +410,7 @@ cv.addEventListener(
     e.preventDefault();
     camGoal.on = false;
     const b = s2w(e.clientX, e.clientY);
-    cam.z = clamp(cam.z * Math.exp(-e.deltaY * 0.0013), 0.3, 6);
+    cam.z = clamp(cam.z * Math.exp(-e.deltaY * 0.0013), 0.1, 6);
     cam.x = clamp(b.x - (e.clientX - cw / 2) / cam.z, 0, W * T);
     cam.y = clamp(b.y - (e.clientY - ch / 2) / cam.z, 0, H * T);
   },
@@ -567,10 +576,10 @@ addEventListener("keydown", (e) => {
     else if (k === "r") toggleOv("room");
     else if (k === "+" || k === "=") {
       camGoal.on = false;
-      cam.z = clamp(cam.z * 1.2, 0.3, 6);
+      cam.z = clamp(cam.z * 1.2, 0.1, 6);
     } else if (k === "-") {
       camGoal.on = false;
-      cam.z = clamp(cam.z / 1.2, 0.3, 6);
+      cam.z = clamp(cam.z / 1.2, 0.1, 6);
     }
   }
 });
@@ -601,8 +610,13 @@ const roleName = (r) =>
             ? ETYPES[r].name
             : r;
 function hud() {
-  const rc = roleCounts(),
-    hostile = enemies.filter((e) => e.role !== "prey").length,
+  const rc = roleCounts(C),
+    hostile = enemies.filter(
+      (e) =>
+        e.role !== "prey" &&
+        Math.abs(e.x - nest.x) < 45 &&
+        Math.abs(e.y - nest.y) < 60,
+    ).length,
     day = Math.floor(G.time / 320) + 1,
     m = Math.floor((G.time % 320) / 5.33),
     tm =
@@ -630,15 +644,40 @@ function hud() {
   $("log").innerHTML = C.log
     .map((t) => "<div>" + t.replace(/</g, "&lt;") + "</div>")
     .join("");
+  rivalPanel();
   selPanel();
 }
+function rivalPanel() {
+  const R = colonies.filter((K) => K !== C),
+    h = R.length
+      ? R.map((K) =>
+          K.dead
+            ? `<div class="row" style="opacity:.5"><span>${K.nest.x < nest.x ? "West" : "East"} colony</span><b>fallen</b></div>`
+            : `<button class="rv" data-k="${K.id}" style="width:100%;text-align:left;display:flex;justify-content:space-between;margin-bottom:4px"><span>${K.nest.x < nest.x ? "West" : "East"}, ${Math.abs(K.nest.x - nest.x)} tiles</span><b class="mono">${K.n} ${G.species === "bee" ? "wasps" : "ants"}</b></button>`,
+        ).join("")
+      : '<div class="legend">No rivals.</div>';
+  if (h !== rivalPanel.last) {
+    rivalPanel.last = h;
+    $("rivals").innerHTML = h;
+  }
+}
+$("rivals").addEventListener("click", (e) => {
+  const b = e.target.closest("button.rv");
+  if (!b) return;
+  const K = colonies[+b.dataset.k];
+  if (!K) return;
+  camGoal.on = true;
+  camGoal.x = K.nest.x * T;
+  camGoal.y = (K.nest.y + 8) * T;
+  camGoal.z = Math.max(cam.z, 1.8);
+});
 function selPanel() {
   selected = selected.filter((u) => !u.dead);
   let h;
   if (selEnemy && selEnemy.dead) selEnemy = null;
   if (selEnemy) {
     const e = selEnemy;
-    h = `<div class="grow"><div class="big">${ETYPES[e.role].name}</div><div class="sub">${e.role === "prey" ? "Harmless prey. Soldiers can hunt it for food." : "Hostile. Right click with soldiers selected to attack."}</div><div class="algo">HP ${Math.ceil(e.hp)}/${e.maxhp}${e.armor ? " · armor " + e.armor : ""}</div></div>`;
+    h = `<div class="grow"><div class="big">${ename(e)}</div><div class="sub">${e.role === "prey" ? "Harmless prey. Soldiers can hunt it for food." : e.col ? (e.role === "queen" ? "Rival queen. Kill her and the whole colony falls." : "Member of a rival colony. Its queen is deep in the nest.") : "Hostile. Right click with soldiers selected to attack."}</div><div class="algo">HP ${Math.ceil(e.hp)}/${e.maxhp}${e.armor ? " · armor " + e.armor : ""}</div></div>`;
   } else if (!selected.length) {
     h = `<div class="grow"><div class="big">Nothing selected</div><div class="sub">Drag a box to select. Right click to move or attack. D, W, N, P, B paint tunnels, walls and rooms.</div></div>`;
   } else if (selected.length === 1) {
@@ -698,14 +737,16 @@ function startGame(species, seed, peaceful) {
   G.time = 0;
   G.over = false;
   G.wave = 0;
-  G.raidT = 150;
+  G.raidT = 170;
   G.preyT = 20;
   G.spiderT = 80;
+  G.nestT = 20;
   G.nextId = 1;
   G.tickN = 0;
   ants.length = 0;
   enemies.length = 0;
   parts.length = 0;
+  colonies.length = 1;
   C.brood.length = 0;
   C.food = 70;
   C.dirt = 0;
@@ -714,6 +755,8 @@ function startGame(species, seed, peaceful) {
   C.log = [];
   C.kills = 0;
   C.born = 0;
+  C.n = 0;
+  rivalPanel.last = "";
   selected = [];
   selEnemy = null;
   groups = {};
@@ -741,6 +784,22 @@ function startGame(species, seed, peaceful) {
     const t = C.rt[1][k * 2];
     if (t !== undefined)
       C.brood.push({ x: t % W, y: (t / W) | 0, stage: 0, t: k * 3, tend: 0 });
+  }
+  if (!peaceful) {
+    let k = 0;
+    for (let i = 0; i < 2; i++) if (spawnRival(false)) k++;
+    if (k)
+      setTimeout(
+        () =>
+          toast(
+            k +
+              " rival " +
+              (species === "bee" ? "wasp" : "ant") +
+              " colonies share this world. Find them on the minimap (red squares).",
+            true,
+          ),
+        2500,
+      );
   }
   setTool("select");
   setView("colony");
@@ -774,15 +833,14 @@ function simTick(dt) {
     if (!u || u.dead) continue;
     u.t -= dt;
     u.ctgt = null;
-    if (u.role === "worker") workerAI(u, dt);
-    else if (u.role === "forager") foragerAI(u, dt);
-    else if (u.role === "soldier") soldierAI(u, dt);
-    else queenAI(u, dt);
+    unitAI(u, dt);
   }
   for (const e of enemies) {
     if (e.dead) continue;
     e.t -= dt;
-    enemyAI(e, dt);
+    e.ctgt = null;
+    if (e.col) unitAI(e, dt);
+    else enemyAI(e, dt);
   }
   combatTick(dt);
   colonyTick(dt);
@@ -796,7 +854,9 @@ function simTick(dt) {
     if (p.l <= 0) parts.splice(k, 1);
   }
   if (G.tickN % 30 === 0) recount();
-  if (G.tickN % 240 === 0) planner();
+  if (G.tickN % 240 === 0) planner(C);
+  for (const K of colonies)
+    if (K !== C && !K.dead && (G.tickN + K.id * 53) % 300 === 0) planner(K);
   if (G.over && started) {
     $("over").style.display = "flex";
     $("overTxt").textContent =
