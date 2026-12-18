@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Undergrowth</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="topbar">
+  <div id="brand">UNDERGROWTH</div>
+  <div class="seg" id="viewSeg"><button id="vWorld" class="on">World <span class="mono" style="opacity:.6;font-size:11px">Tab</span></button><button id="vColony">Colony</button></div>
+  <div class="seg" id="speedSeg"><button data-s="0" title="Pause (Space)">Pause</button><button data-s="1" class="on">1x</button><button data-s="2">2x</button><button data-s="4">4x</button></div>
+  <div class="seg" id="ovSeg"><button data-o="ph" title="Pheromone trails (F)">Trails</button><button data-o="path" class="on" title="Show selected paths (H)">Paths</button><button data-o="room" class="on" title="Room zones (R)">Rooms</button></div>
+  <button id="btnSide">Panel</button>
+  <button id="btnNew">New world</button>
+</div>
+<div id="res" class="panel">
+  <div><b id="rFood">0</b><span>Food</span></div>
+  <div><b id="rDirt">0</b><span>Spoil</span></div>
+  <div><b id="rPop">0</b><span>Colony</span></div>
+  <div><b id="rBrood">0</b><span>Brood</span></div>
+  <div id="rThreatBox"><b id="rThreat">0</b><span>Threats</span></div>
+  <div><b id="rTime">0:00</b><span>Day / Time</span></div>
+</div>
+<div id="tools" class="panel">
+  <h2>Orders</h2>
+  <button data-t="select" class="on"><i style="background:#efe3c8"></i>Select<kbd>V</kbd></button>
+  <button data-t="attack"><i style="background:#e0583f"></i>Attack<kbd>A</kbd></button>
+  <hr>
+  <h2>Dig and build</h2>
+  <button data-t="dig"><i style="background:#9a6b3f"></i>Dig<kbd>D</kbd></button>
+  <button data-t="wall"><i style="background:#6e5a4a"></i>Wall<kbd>W</kbd></button>
+  <button data-t="cancel"><i style="background:#555"></i>Cancel<kbd>X</kbd></button>
+  <hr>
+  <h2>Rooms</h2>
+  <button data-t="room1"><i style="background:#e8c76a"></i>Nursery<kbd>N</kbd></button>
+  <button data-t="room2"><i style="background:#86b85a"></i><span id="pantryName">Pantry</span><kbd>P</kbd></button>
+  <button data-t="room3"><i style="background:#d0674f"></i>Barracks<kbd>B</kbd></button>
+</div>
+<div id="side" class="panel">
+  <div><h2>Population</h2>
+    <div class="row"><span>Workers</span><b id="pW">0</b></div>
+    <div class="row"><span id="pFname">Foragers</span><b id="pF">0</b></div>
+    <div class="row"><span>Soldiers</span><b id="pS">0</b></div>
+    <div class="row"><span>Eggs, larvae, pupae</span><b id="pB">0</b></div>
+  </div>
+  <div><h2>Stores</h2>
+    <div class="row"><span id="fLabel">Food</span><b id="sFood">0/0</b></div><div class="bar"><div id="sFoodBar" style="width:0"></div></div>
+    <div class="row" style="margin-top:6px"><span>Nursery beds</span><b id="sBeds">0/0</b></div><div class="bar"><div id="sBedBar" style="width:0;background:var(--amber)"></div></div>
+    <div class="row" style="margin-top:6px"><span>Queued jobs</span><b id="sJobs">0</b></div>
+    <label style="display:flex;gap:6px;margin-top:8px;font-size:13px;align-items:center"><input type="checkbox" id="auto" checked> Workers expand the nest on their own</label>
+  </div>
+  <div><h2>New adults become</h2>
+    <div class="rat"><span>Workers</span><input type="range" id="rW" min="0" max="100" value="35"><b id="rWv" class="mono">35</b></div>
+    <div class="rat"><span id="rFname">Foragers</span><input type="range" id="rF" min="0" max="100" value="45"><b id="rFv" class="mono">45</b></div>
+    <div class="rat"><span>Soldiers</span><input type="range" id="rS" min="0" max="100" value="20"><b id="rSv" class="mono">20</b></div>
+  </div>
+  <div><h2>Events</h2><div id="log"></div></div>
+  <div class="legend"><h2>Algorithms</h2><b>A*</b> routes workers to dig sites and soldiers to targets. <b>Pheromone trails</b> guide foragers to food. Select a unit to see which one it is running.</div>
+</div>
+<div id="sel" class="panel"><div class="grow"><div class="big">Nothing selected</div><div class="sub">Drag a box to select units. Right click to move. Press D and drag to mark tunnels.</div></div></div>
+<div id="mini" class="panel"><canvas id="miniC" width="428" height="250"></canvas></div>
+<div id="toasts"></div>
+<div id="over"><h1>COLONY LOST</h1><div id="overTxt" class="sub"></div><button class="go" id="btnAgain">New colony</button></div>
+<div id="start"><div class="card">
+  <div><h1>UNDERGROWTH</h1></div>
+  <p>A colony of thousands of small decisions. Mark where to dig, zone the rooms, raise an army, then watch your workers find their own way through a world nobody has seen before.</p>
+  <div class="species">
+    <label><input type="radio" name="sp" value="ant" checked><b>Ants</b><span>Walk and climb every surface. Dig deep nests. Forage by laying pheromone trails.</span></label>
+    <label><input type="radio" name="sp" value="bee"><b>Bumblebees</b><span>Fly over obstacles and nest underground. Gather nectar into honey pots. Faster, more fragile.</span></label>
+  </div>
+  <div class="opts">
+    <label>World seed <input type="text" id="seedIn" value="" maxlength="8"></label>
+    <button id="btnDice">Random</button>
+    <label><input type="checkbox" id="peace"> Peaceful (no raids)</label>
+  </div>
+  <button class="go" id="btnStart">Found the colony</button>
+  <div class="keys">
+    <div><b>Left drag</b> box select, or paint with a tool</div><div><b>Right click</b> move, or attack an enemy</div>
+    <div><b>WASD / arrows</b> pan, <b>wheel</b> zoom</div><div><b>Tab</b> world and colony view</div>
+    <div><b>Ctrl+1..9</b> save group, <b>1..9</b> recall</div><div><b>Space</b> pause, <b>Q</b> stop orders</div>
+  </div>
+</div></div>
+
+<script src="js/state.js"></script>
+<script src="js/world.js"></script>
+<script src="js/pathfinding.js"></script>
+<script src="js/units.js"></script>
+<script src="js/colony.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/render.js"></script>
+<script src="js/input-ui.js"></script>
+</body>
+</html>
